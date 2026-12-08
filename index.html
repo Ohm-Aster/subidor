@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Subidor a GitHub</title>
+<meta name="robots" content="noindex">
+<style>
+  :root{
+    --bg:#f6f7f9; --card:#fff; --ink:#1d2330; --muted:#667085; --line:#e3e6eb;
+    --accent:#1f6feb; --accent-ink:#fff; --ok:#1a7f37; --err:#c62828; --warn:#9a6700;
+    --radius:12px;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ --bg:#0f1218; --card:#171b23; --ink:#e6e9ef; --muted:#9aa3b2; --line:#2a303b; --accent:#4c8dff; }
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+  main{max-width:880px;margin:0 auto;padding:28px 18px 60px}
+  h1{font-size:24px;margin:0 0 4px}
+  h2{font-size:17px;margin:0 0 12px}
+  p.sub{color:var(--muted);margin:0 0 24px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:18px;margin-bottom:18px}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  @media (max-width:640px){.grid{grid-template-columns:1fr}}
+  label{display:block;font-size:13px;color:var(--muted);margin-bottom:4px}
+  input[type=text],input[type=password],textarea{width:100%;padding:9px 11px;border:1px solid var(--line);border-radius:8px;background:transparent;color:var(--ink);font:inherit}
+  textarea{min-height:70px;resize:vertical}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  button{font:inherit;border:1px solid var(--line);background:transparent;color:var(--ink);padding:8px 14px;border-radius:8px;cursor:pointer}
+  button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
+  button:disabled{opacity:.5;cursor:not-allowed}
+  .check{display:flex;gap:8px;align-items:center;font-size:14px;color:var(--ink)}
+  .drop{border:2px dashed var(--line);border-radius:var(--radius);padding:34px 16px;text-align:center;color:var(--muted);transition:.15s}
+  .drop.over{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 8%,transparent);color:var(--ink)}
+  .drop strong{color:var(--ink)}
+  ul.files{list-style:none;margin:12px 0 0;padding:0;max-height:300px;overflow:auto;border-top:1px solid var(--line)}
+  ul.files li{display:flex;justify-content:space-between;gap:10px;padding:6px 2px;border-bottom:1px solid var(--line);font-size:13.5px}
+  ul.files li span.path{word-break:break-all}
+  ul.files li span.meta{color:var(--muted);white-space:nowrap}
+  ul.files li button{padding:0 8px;font-size:12px}
+  .status{font-size:13.5px;margin-top:8px;min-height:20px}
+  .ok{color:var(--ok)} .err{color:var(--err)} .warn{color:var(--warn)}
+  progress{width:100%;height:10px;margin-top:10px}
+  pre.log{background:color-mix(in srgb,var(--ink) 6%,transparent);border-radius:8px;padding:10px;font-size:12.5px;max-height:200px;overflow:auto;white-space:pre-wrap;margin:10px 0 0}
+  .hidden{display:none}
+  small.hint{color:var(--muted);display:block;margin-top:4px}
+  a{color:var(--accent)}
+</style>
+</head>
+<body>
+<main>
+  <h1>Subidor a GitHub</h1>
+  <p class="sub">Sube archivos o carpetas desde el navegador directo a un repositorio, y descarga lo que quede en la carpeta de resultados.</p>
+
+  <!-- 1. Conexión -->
+  <section class="card">
+    <h2>1. Conexión</h2>
+    <div class="grid">
+      <div>
+        <label for="owner">Usuario u organización</label>
+        <input id="owner" type="text" value="Ohm-Aster" placeholder="tu-usuario" autocomplete="off">
+      </div>
+      <div>
+        <label for="repo">Repositorio de datos</label>
+        <input id="repo" type="text" value="subidor-datos" placeholder="mis-archivos" autocomplete="off">
+      </div>
+      <div>
+        <label for="branch">Rama</label>
+        <input id="branch" type="text" value="main" autocomplete="off">
+      </div>
+      <div>
+        <label for="token">Token de acceso (fine-grained)</label>
+        <input id="token" type="password" placeholder="github_pat_…" autocomplete="off">
+      </div>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <label class="check"><input id="remember" type="checkbox"> Recordar en este navegador</label>
+      <button id="btnTest">Probar conexión</button>
+      <button id="btnForget">Olvidar token</button>
+    </div>
+    <div id="connStatus" class="status"></div>
+    <small class="hint">El token solo se guarda en este navegador y solo viaja a api.github.com. Nunca lo pongas dentro del repositorio.</small>
+  </section>
+
+  <!-- 2. Subir -->
+  <section class="card">
+    <h2>2. Subir archivos</h2>
+    <div id="drop" class="drop">
+      <div><strong>Arrastra aquí archivos o carpetas</strong></div>
+      <div style="margin:10px 0">o</div>
+      <div class="row" style="justify-content:center">
+        <button id="btnFiles">Elegir archivos</button>
+        <button id="btnFolder">Elegir carpeta</button>
+      </div>
+      <input id="inFiles" type="file" multiple class="hidden">
+      <input id="inFolder" type="file" webkitdirectory directory multiple class="hidden">
+    </div>
+    <ul id="fileList" class="files"></ul>
+
+    <div class="grid" style="margin-top:14px">
+      <div>
+        <label for="baseDir">Carpeta destino en el repo</label>
+        <input id="baseDir" type="text" value="entrada">
+      </div>
+      <div>
+        <label for="msg">Mensaje del commit</label>
+        <input id="msg" type="text" placeholder="Subida desde el navegador">
+      </div>
+    </div>
+    <div style="margin-top:12px">
+      <label for="note">Instrucciones para Claude (opcional)</label>
+      <textarea id="note" placeholder="Ej.: Resume estos PDFs y deja un reporte en resultados/"></textarea>
+      <small class="hint">Se guarda como <code>_instrucciones.md</code> junto a los archivos de esta subida.</small>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <label class="check"><input id="stamp" type="checkbox" checked> Crear subcarpeta con fecha y hora</label>
+    </div>
+    <div class="row" style="margin-top:14px">
+      <button id="btnUpload" class="primary" disabled>Subir a GitHub</button>
+      <button id="btnClear">Vaciar lista</button>
+    </div>
+    <progress id="prog" value="0" max="1" class="hidden"></progress>
+    <div id="upStatus" class="status"></div>
+    <pre id="log" class="log hidden"></pre>
+  </section>
+
+  <!-- 3. Resultados -->
+  <section class="card">
+    <h2>3. Resultados</h2>
+    <div class="row">
+      <div style="flex:1;min-width:200px">
+        <label for="outDir">Carpeta de resultados</label>
+        <input id="outDir" type="text" value="resultados">
+      </div>
+      <button id="btnList" style="align-self:flex-end">Actualizar lista</button>
+    </div>
+    <ul id="outList" class="files"></ul>
+    <div id="outStatus" class="status"></div>
+  </section>
+</main>
+
+<script>
+(() => {
+  "use strict";
+  const API = "https://api.github.com";
+  const MAX_FILE = 95 * 1024 * 1024;          // límite de la API para blobs ≈ 100 MB
+  const CONCURRENCY = 4;
+  const $ = id => document.getElementById(id);
+
+  // ---------- almacenamiento seguro ----------
+  const store = {
+    get(k){ try { return localStorage.getItem(k); } catch { return null; } },
+    set(k,v){ try { localStorage.setItem(k,v); } catch {} },
+    del(k){ try { localStorage.removeItem(k); } catch {} }
+  };
+  const FIELDS = ["owner","repo","branch","baseDir","outDir"];
+  FIELDS.forEach(f => { const v = store.get("ghu_"+f); if (v) $(f).value = v; });
+  const savedToken = store.get("ghu_token");
+  if (savedToken){ $("token").value = savedToken; $("remember").checked = true; }
+  FIELDS.forEach(f => $(f).addEventListener("change", () => store.set("ghu_"+f, $(f).value.trim())));
+  function persistToken(){
+    if ($("remember").checked && $("token").value.trim()) store.set("ghu_token", $("token").value.trim());
+    else store.del("ghu_token");
+  }
+  $("remember").addEventListener("change", persistToken);
+  $("token").addEventListener("change", persistToken);
+  $("btnForget").onclick = () => { $("token").value=""; $("remember").checked=false; store.del("ghu_token"); setStatus("connStatus","Token borrado de este navegador.","ok"); };
+
+  // ---------- utilidades ----------
+  function setStatus(id, text, cls=""){ const el=$(id); el.textContent=text; el.className="status "+cls; }
+  function log(line){ const el=$("log"); el.classList.remove("hidden"); el.textContent += line+"\n"; el.scrollTop=el.scrollHeight; }
+  function fmt(n){ if(n<1024) return n+" B"; if(n<1048576) return (n/1024).toFixed(1)+" KB"; return (n/1048576).toFixed(1)+" MB"; }
+  function cleanPath(p){
+    return p.replace(/\\/g,"/").split("/").filter(s => s && s!=="." && s!=="..").join("/");
+  }
+  function cfg(){
+    const c = { owner:$("owner").value.trim(), repo:$("repo").value.trim(), branch:$("branch").value.trim()||"main", token:$("token").value.trim() };
+    if(!c.owner||!c.repo||!c.token) throw new Error("Completa usuario, repositorio y token.");
+    return c;
+  }
+  async function gh(path, opts={}){
+    const c = cfg();
+    const res = await fetch(API + path.replace("{repo}", `${encodeURIComponent(c.owner)}/${encodeURIComponent(c.repo)}`), {
+      ...opts,
+      headers: { "Authorization":"Bearer "+c.token, "Accept":"application/vnd.github+json", "X-GitHub-Api-Version":"2022-11-28", ...(opts.body?{"Content-Type":"application/json"}:{}), ...(opts.headers||{}) }
+    });
+    if(!res.ok){
+      let msg = res.status+" "+res.statusText;
+      try { const j = await res.json(); if (j.message) msg += " — "+j.message; } catch {}
+      const e = new Error(msg); e.status = res.status; throw e;
+    }
+    return opts.raw ? res : res.json();
+  }
+  function toBase64(file){
+    return new Promise((resolve,reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(String(r.result).split(",")[1] || "");
+      r.onerror = () => reject(r.error);
+      r.readAsDataURL(file);
+    });
+  }
+  function textToBase64(t){ return btoa(unescape(encodeURIComponent(t))); }
+
+  // ---------- probar conexión ----------
+  $("btnTest").onclick = async () => {
+    try{
+      setStatus("connStatus","Probando…");
+      const r = await gh("/repos/{repo}");
+      const canWrite = r.permissions && (r.permissions.push || r.permissions.admin);
+      setStatus("connStatus", `Conectado a ${r.full_name} (${r.private?"privado":"público"})` + (canWrite?", con permiso de escritura.":" — el token NO tiene permiso de escritura."), canWrite?"ok":"warn");
+      if(!r.private) setStatus("connStatus", $("connStatus").textContent + " Ojo: el repo es público, cualquiera podrá ver lo que subas.", "warn");
+    }catch(e){ setStatus("connStatus", "Error: "+e.message, "err"); }
+  };
+
+  // ---------- cola de archivos ----------
+  let queue = []; // {path, file}
+  function addFiles(list){
+    for (const {path,file} of list){
+      const p = cleanPath(path);
+      if(!p) continue;
+      if(file.size > MAX_FILE){ log(`Omitido (más de 95 MB): ${p}`); continue; }
+      const i = queue.findIndex(q => q.path===p);
+      if(i>=0) queue[i] = {path:p,file}; else queue.push({path:p,file});
+    }
+    render();
+  }
+  function render(){
+    const ul = $("fileList"); ul.innerHTML = "";
+    queue.forEach((q,i) => {
+      const li = document.createElement("li");
+      const a = document.createElement("span"); a.className="path"; a.textContent=q.path;
+      const m = document.createElement("span"); m.className="meta"; m.textContent=fmt(q.file.size)+" ";
+      const b = document.createElement("button"); b.textContent="Quitar"; b.onclick=()=>{ queue.splice(i,1); render(); };
+      m.appendChild(b); li.append(a,m); ul.appendChild(li);
+    });
+    const total = queue.reduce((s,q)=>s+q.file.size,0);
+    $("btnUpload").disabled = queue.length===0;
+    setStatus("upStatus", queue.length ? `${queue.length} archivo(s), ${fmt(total)} en total.` : "");
+  }
+  $("btnClear").onclick = () => { queue=[]; render(); };
+  $("btnFiles").onclick = () => $("inFiles").click();
+  $("btnFolder").onclick = () => $("inFolder").click();
+  $("inFiles").onchange = e => { addFiles([...e.target.files].map(f=>({path:f.name,file:f}))); e.target.value=""; };
+  $("inFolder").onchange = e => { addFiles([...e.target.files].map(f=>({path:f.webkitRelativePath||f.name,file:f}))); e.target.value=""; };
+
+  // arrastrar y soltar (archivos y carpetas)
+  const drop = $("drop");
+  ["dragenter","dragover"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("over"); }));
+  ["dragleave","drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("over"); }));
+  drop.addEventListener("drop", async e => {
+    const items = [...(e.dataTransfer.items||[])];
+    const entries = items.map(it => it.webkitGetAsEntry && it.webkitGetAsEntry()).filter(Boolean);
+    if(!entries.length){ addFiles([...e.dataTransfer.files].map(f=>({path:f.name,file:f}))); return; }
+    const out = [];
+    async function walk(entry, prefix){
+      if(entry.isFile){
+        const file = await new Promise((res,rej)=>entry.file(res,rej));
+        out.push({path: prefix+file.name, file});
+      } else if(entry.isDirectory){
+        const reader = entry.createReader();
+        let batch;
+        do {
+          batch = await new Promise((res,rej)=>reader.readEntries(res,rej));
+          for (const child of batch) await walk(child, prefix+entry.name+"/");
+        } while(batch.length);
+      }
+    }
+    for (const en of entries) await walk(en, "");
+    addFiles(out);
+  });
+
+  // ---------- subida en un solo commit ----------
+  $("btnUpload").onclick = async () => {
+    const btn = $("btnUpload"); btn.disabled = true;
+    const prog = $("prog"); prog.classList.remove("hidden");
+    $("log").textContent = "";
+    try{
+      const c = cfg();
+      let base = cleanPath($("baseDir").value);
+      if($("stamp").checked){
+        const d = new Date(), z = n => String(n).padStart(2,"0");
+        const stamp = `${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())}_${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}`;
+        base = base ? base+"/"+stamp : stamp;
+      }
+      const prefix = base ? base+"/" : "";
+
+      setStatus("upStatus","Leyendo la rama…");
+      let ref;
+      try { ref = await gh(`/repos/{repo}/git/ref/heads/${encodeURIComponent(c.branch)}`); }
+      catch(e){
+        if(e.status===409 || e.status===404) throw new Error(`No encuentro la rama "${c.branch}". Si el repo está vacío, créalo con un README primero.`);
+        throw e;
+      }
+      const parentSha = ref.object.sha;
+      const parent = await gh(`/repos/{repo}/git/commits/${parentSha}`);
+
+      const jobs = queue.map(q => ({ path: prefix+q.path, file: q.file }));
+      const note = $("note").value.trim();
+      prog.max = jobs.length + (note?1:0) + 2; prog.value = 0;
+      const tree = [];
+
+      if(note){
+        const blob = await gh("/repos/{repo}/git/blobs",{method:"POST",body:JSON.stringify({content:textToBase64(note+"\n"),encoding:"base64"})});
+        tree.push({path:prefix+"_instrucciones.md",mode:"100644",type:"blob",sha:blob.sha});
+        prog.value++; log("✓ _instrucciones.md");
+      }
+
+      let idx = 0, done = 0;
+      async function worker(){
+        while(idx < jobs.length){
+          const j = jobs[idx++];
+          const content = await toBase64(j.file);
+          const blob = await gh("/repos/{repo}/git/blobs",{method:"POST",body:JSON.stringify({content,encoding:"base64"})});
+          tree.push({path:j.path,mode:"100644",type:"blob",sha:blob.sha});
+          done++; prog.value++;
+          setStatus("upStatus",`Subiendo ${done}/${jobs.length}…`);
+          log("✓ "+j.path);
+        }
+      }
+      await Promise.all(Array.from({length:Math.min(CONCURRENCY,jobs.length)},worker));
+
+      setStatus("upStatus","Creando commit…");
+      const newTree = await gh("/repos/{repo}/git/trees",{method:"POST",body:JSON.stringify({base_tree:parent.tree.sha,tree})});
+      prog.value++;
+      const message = $("msg").value.trim() || `Subida desde el navegador: ${jobs.length} archivo(s)`;
+      const commit = await gh("/repos/{repo}/git/commits",{method:"POST",body:JSON.stringify({message,tree:newTree.sha,parents:[parentSha]})});
+      await gh(`/repos/{repo}/git/refs/heads/${encodeURIComponent(c.branch)}`,{method:"PATCH",body:JSON.stringify({sha:commit.sha})});
+      prog.value++;
+
+      setStatus("upStatus",`Listo: ${jobs.length} archivo(s) en ${prefix||"/"} — commit ${commit.sha.slice(0,7)}.`,"ok");
+      log(`Commit: https://github.com/${c.owner}/${c.repo}/commit/${commit.sha}`);
+      queue = []; render();
+      setStatus("upStatus",`Listo: ${jobs.length} archivo(s) en ${prefix||"/"} — commit ${commit.sha.slice(0,7)}.`,"ok");
+    }catch(e){
+      setStatus("upStatus","Error: "+e.message,"err"); log("✗ "+e.message);
+      if(/422|409|Update is not a fast forward/i.test(e.message)) log("La rama cambió mientras subías. Vuelve a intentarlo.");
+    }finally{
+      btn.disabled = queue.length===0;
+    }
+  };
+
+  // ---------- resultados ----------
+  $("btnList").onclick = async () => {
+    const ul = $("outList"); ul.innerHTML = "";
+    try{
+      const c = cfg();
+      const dir = cleanPath($("outDir").value);
+      setStatus("outStatus","Buscando…");
+      const t = await gh(`/repos/{repo}/git/trees/${encodeURIComponent(c.branch)}?recursive=1`);
+      const files = t.tree.filter(n => n.type==="blob" && (!dir || n.path.startsWith(dir+"/")));
+      if(!files.length){ setStatus("outStatus", `No hay archivos en ${dir||"/"} todavía.`); return; }
+      files.sort((a,b)=>a.path.localeCompare(b.path));
+      for (const f of files){
+        const li = document.createElement("li");
+        const a = document.createElement("span"); a.className="path"; a.textContent=f.path;
+        const m = document.createElement("span"); m.className="meta"; m.textContent=fmt(f.size||0)+" ";
+        const b = document.createElement("button"); b.textContent="Descargar";
+        b.onclick = async () => {
+          try{
+            b.disabled = true;
+            const res = await gh(`/repos/{repo}/git/blobs/${f.sha}`,{raw:true,headers:{Accept:"application/vnd.github.raw"}});
+            const blob = await res.blob();
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement("a"); link.href=url; link.download=f.path.split("/").pop();
+            document.body.appendChild(link); link.click(); link.remove();
+            setTimeout(()=>URL.revokeObjectURL(url),5000);
+          }catch(e){ setStatus("outStatus","Error al descargar: "+e.message,"err"); }
+          finally{ b.disabled=false; }
+        };
+        m.appendChild(b); li.append(a,m); ul.appendChild(li);
+      }
+      setStatus("outStatus", `${files.length} archivo(s)` + (t.truncated?" (lista recortada por GitHub)":"") + ".", "ok");
+    }catch(e){ setStatus("outStatus","Error: "+e.message,"err"); }
+  };
+})();
+</script>
+</body>
+</html>
