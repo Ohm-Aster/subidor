@@ -210,7 +210,10 @@
       const canWrite = r.permissions && (r.permissions.push || r.permissions.admin);
       setStatus("connStatus", `Conectado a ${r.full_name} (${r.private?"privado":"público"})` + (canWrite?", con permiso de escritura.":" — el token NO tiene permiso de escritura."), canWrite?"ok":"warn");
       if(!r.private) setStatus("connStatus", $("connStatus").textContent + " Ojo: el repo es público, cualquiera podrá ver lo que subas.", "warn");
-    }catch(e){ setStatus("connStatus", "Error: "+e.message, "err"); }
+    }catch(e){
+        const hint = e.status===404 ? " — El token no tiene acceso a este repo. Revisa que en el token elegiste \"Only select repositories\" → subidor-datos y Contents: Read and write." : e.status===401 ? " — El token es inválido o expiró. Cópialo de nuevo." : "";
+        setStatus("connStatus", "Error: "+e.message+hint, "err");
+      }
   };
 
   // ---------- cola de archivos ----------
@@ -289,7 +292,8 @@
       let ref;
       try { ref = await gh(`/repos/{repo}/git/ref/heads/${encodeURIComponent(c.branch)}`); }
       catch(e){
-        if(e.status===409 || e.status===404) throw new Error(`No encuentro la rama "${c.branch}". Si el repo está vacío, créalo con un README primero.`);
+        if(e.status===404) throw new Error(`GitHub no deja ver el repo o la rama "${c.branch}". Casi siempre es porque el token no tiene acceso a este repo.`);
+        if(e.status===409) throw new Error("El repo está vacío. Créalo con un README primero.");
         throw e;
       }
       const parentSha = ref.object.sha;
